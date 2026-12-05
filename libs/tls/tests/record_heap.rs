@@ -41,8 +41,13 @@ fn needle_matches(block: &[u8]) -> bool {
 // before freeing it, and never allocates.
 unsafe impl GlobalAlloc for Scan {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        // SAFETY: forwarded with the caller's layout.
-        unsafe { System.alloc(l) }
+        // Zero new blocks while armed so recycled glibc tcache chunks from `head()`
+        // cannot produce false positives when `dealloc` scans uninitialised spare capacity.
+        if ARMED.load(SeqCst) {
+            unsafe { System.alloc_zeroed(l) }
+        } else {
+            unsafe { System.alloc(l) }
+        }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         if ARMED.load(SeqCst) {
@@ -115,7 +120,11 @@ const SECRET: [u8; 32] = [0x42; 32];
 /// with the scanner armed too: what its allocation still holds counts).
 fn freed_with_needle(data: &[u8], len: usize, cap: usize, seq: u64) -> (usize, bool) {
     let mut out = Vec::with_capacity(cap);
-    out.resize(len, 0xee);
+    // Clear any recycled heap bytes in spare capacity before arming the scanner,
+    // so Linux glibc tcache reuse from earlier `head()` calls isn't misread as a leak.
+    out.resize(cap, 0);
+    out.truncate(len);
+    out.fill(0xee);
     HITS.store(0, SeqCst);
     ARMED.store(true, SeqCst);
     let (out, r) = push_records(CipherSuite::ChaCha20Poly1305Sha256, &SECRET, seq, out, data);
