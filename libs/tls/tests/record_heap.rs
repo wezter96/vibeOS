@@ -115,7 +115,11 @@ const SECRET: [u8; 32] = [0x42; 32];
 /// with the scanner armed too: what its allocation still holds counts).
 fn freed_with_needle(data: &[u8], len: usize, cap: usize, seq: u64) -> (usize, bool) {
     let mut out = Vec::with_capacity(cap);
-    out.resize(len, 0xee);
+    // Clear any recycled heap bytes in spare capacity before arming the scanner,
+    // so Linux glibc tcache reuse from earlier `head()` calls isn't misread as a leak.
+    out.resize(cap, 0);
+    out.truncate(len);
+    out.fill(0xee);
     HITS.store(0, SeqCst);
     ARMED.store(true, SeqCst);
     let (out, r) = push_records(CipherSuite::ChaCha20Poly1305Sha256, &SECRET, seq, out, data);
