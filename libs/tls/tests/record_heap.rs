@@ -41,8 +41,13 @@ fn needle_matches(block: &[u8]) -> bool {
 // before freeing it, and never allocates.
 unsafe impl GlobalAlloc for Scan {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        // SAFETY: forwarded with the caller's layout.
-        unsafe { System.alloc(l) }
+        // Zero new blocks while armed so recycled glibc tcache chunks from `head()`
+        // cannot produce false positives when `dealloc` scans uninitialised spare capacity.
+        if ARMED.load(SeqCst) {
+            unsafe { System.alloc_zeroed(l) }
+        } else {
+            unsafe { System.alloc(l) }
+        }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         if ARMED.load(SeqCst) {
