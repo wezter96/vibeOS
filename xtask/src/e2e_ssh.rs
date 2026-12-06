@@ -167,6 +167,9 @@ impl Host {
                 "KbdInteractiveAuthentication=no",
             ])
             .args(["-o", "LogLevel=ERROR"])
+            // Headless CI runners often leave TERM unset, which makes OpenSSH send an empty
+            // terminal name in pty-req (rejected by sshd's valid_term check).
+            .env("TERM", "xterm-256color")
             .arg("-i")
             .arg(d.join(key))
             .args(["-p", &self.port.to_string()])
